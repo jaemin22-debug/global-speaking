@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speaking Practice: /iː/ vs /ɪ/</title>
+    <style>
+        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background-color: #f0f2f5; margin: 0; }
+        .container { background: white; padding: 30px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center; max-width: 600px; }
+        .sentence-box { font-size: 1.4rem; line-height: 2.2; margin-bottom: 30px; padding: 20px; border: 1px solid #eee; border-radius: 10px; }
+        
+        /* 발음 강조 스타일 */
+        .long-i { color: #d9534f; font-weight: bold; text-decoration: underline; } /* 장음: 빨강 */
+        .short-i { color: #0275d8; font-weight: bold; } /* 단음: 파랑 */
+        .phonetic { font-size: 0.85rem; color: #888; margin-left: 4px; vertical-align: middle; }
+
+        /* 상태 표시등 */
+        #status { margin-bottom: 15px; font-weight: bold; color: #555; }
+        .visualizer { width: 100%; height: 10px; background: #eee; border-radius: 5px; margin-bottom: 20px; overflow: hidden; }
+        #bar { width: 0%; height: 100%; background: #5cb85c; transition: width 0.1s; }
+
+        /* 버튼 디자인 */
+        .btn-group { display: flex; gap: 10px; justify-content: center; }
+        button { padding: 12px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        #recBtn { background-color: #f0ad4e; color: white; }
+        #playBtn { background-color: #5bc0de; color: white; }
+        #downBtn { background-color: #292b2c; color: white; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        .recording { animation: blink 1s infinite; background-color: #d9534f !important; }
+        @keyframes blink { 0% {opacity: 1;} 50% {opacity: 0.7;} 100% {opacity: 1;} }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Pronunciation Practice</h2>
+    <div class="sentence-box">
+        <span class="long-i">Fear<span class="phonetic">/fɪər/</span></span> can help and hurt us. <br>
+        We <span class="long-i">need<span class="phonetic">/niːd/</span></span> <span class="long-i">fear<span class="phonetic">/fɪər/</span></span> to <span class="short-i">live<span class="phonetic">/lɪv/</span></span>. <br>
+        We <span class="long-i">see<span class="phonetic">/siː/</span></span> a <span class="short-i">big<span class="phonetic">/bɪɡ/</span></span> dog 
+        running at us, and we <span class="long-i">feel<span class="phonetic">/fiːl/</span></span> afraid.
+    </div>
+
+    <div id="status">준비됨</div>
+    <div class="visualizer"><div id="bar"></div></div>
+
+    <div class="btn-group">
+        <button id="recBtn">🎙️ 녹음 시작</button>
+        <button id="playBtn" disabled>▶️ 재생 / 정지</button>
+        <button id="downBtn" disabled>💾 파일 다운로드</button>
+    </div>
+</div>
+
+<script>
+    let mediaRecorder;
+    let audioChunks = [];
+    let audioUrl;
+    let audio = new Audio();
+    let stream;
+    let audioContext;
+    let analyser;
+    let dataArray;
+    let animationId;
+
+    const recBtn = document.getElementById('recBtn');
+    const playBtn = document.getElementById('playBtn');
+    const downBtn = document.getElementById('downBtn');
+    const status = document.getElementById('status');
+    const bar = document.getElementById('bar');
+
+    // 음성 시각화 함수 (소리가 들어오는지 확인용)
+    function visualize(stream) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioContext.createMediaStreamSource(stream);
+        analyser = audioContext.createAnalyser();
+        source.connect(analyser);
+        analyser.fftSize = 256;
+        dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+        function draw() {
+            animationId = requestAnimationFrame(draw);
+            analyser.getByteFrequencyData(dataArray);
+            let sum = dataArray.reduce((a, b) => a + b, 0);
+            let average = sum / dataArray.length;
+            bar.style.width = Math.min(average * 2, 100) + "%";
+        }
+        draw();
+    }
+
+    recBtn.onclick = async () => {
+        if (!mediaRecorder || mediaRecorder.state === "inactive") {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                visualize(stream);
+                
+                // 브라우저 호환성을 위해 지원하는 타입을 찾음
+                const types = ['audio/webm', 'audio/ogg', 'audio/mp4'];
+                let selectedType = types.find(t => MediaRecorder.isTypeSupported(t)) || '';
+                
+                mediaRecorder = new MediaRecorder(stream, { mimeType: selectedType });
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType });
+                    audioUrl = URL.createObjectURL(blob);
+                    audio.src = audioUrl;
+                    playBtn.disabled = false;
+                    downBtn.disabled = false;
+                    status.innerText = "녹음 완료! 확인해 보세요.";
+                    
+                    // 스트림 및 시각화 종료
+                    stream.getTracks().forEach(track => track.stop());
+                    cancelAnimationFrame(animationId);
+                    bar.style.width = "0%";
+                };
+
+                mediaRecorder.start();
+                recBtn.innerText = "🛑 녹음 중지";
+                recBtn.classList.add('recording');
+                status.innerText = "목소리를 내어 읽어주세요...";
+                playBtn.disabled = true;
+                downBtn.disabled = true;
+            } catch (err) {
+                alert("마이크 접근 권한이 필요합니다: " + err);
+            }
+        } else {
+            mediaRecorder.stop();
+            recBtn.innerText = "🎙️ 녹음 시작";
+            recBtn.classList.remove('recording');
+        }
+    };
+
+    playBtn.onclick = () => {
+        if (audio.paused) {
+            audio.play();
+            playBtn.innerText = "⏹️ 재생 중지";
+        } else {
+            audio.pause();
+            audio.currentTime = 0;
+            playBtn.innerText = "▶️ 재생 / 정지";
+        }
+    };
+
+    audio.onended = () => { playBtn.innerText = "▶️ 재생 / 정지"; };
+
+    downBtn.onclick = () => {
+        const link = document.createElement('a');
+        link.href = audioUrl;
+        // 확장자를 mimeType에 따라 유동적으로 설정
+        const extension = mediaRecorder.mimeType.includes('mp4') ? 'm4a' : 'webm';
+        link.download = `practice_audio.${extension}`;
+        link.click();
+    };
+</script>
+
+</body>
+</html>
